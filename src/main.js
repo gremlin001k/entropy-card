@@ -46,9 +46,11 @@ grid.position.z = -4
 scene.add(grid)
 
 // ---------- логотип на фоне (карточка его частично закрывает) ----------
-const BG_Y = 3  // выше = логотип выше, ниже = ближе к сетке
-const BG_WIDTH = 14      // размер: больше = карточка закрывает меньшую часть
-const BG_OPACITY = 0.35  // яркость: 0.2 тонко, 0.6 заметно
+const BG_Y = 3            // десктоп: выше = логотип выше
+const BG_Y_PORTRAIT = 2.4 // телефон
+const BG_WIDTH = 14       // максимальная ширина
+const BG_OPACITY = 0.35   // яркость: 0.2 тонко, 0.6 заметно
+let bgY = BG_Y
 
 const bgLogoMat = new THREE.MeshBasicMaterial({
   transparent: true,
@@ -62,10 +64,11 @@ scene.add(bgLogo)
 
 new THREE.TextureLoader().load('/logo.png', (tex) => {
   tex.colorSpace = THREE.SRGBColorSpace
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy()
   bgLogoMat.map = tex
   bgLogoMat.needsUpdate = true
-  const ratio = tex.image.width / tex.image.height
-  bgLogo.scale.set(BG_WIDTH, BG_WIDTH / ratio, 1)
+  bgLogo.userData.ratio = tex.image.width / tex.image.height
+  layoutBgLogo()
   bgLogo.visible = true
 })
 
@@ -222,21 +225,46 @@ let flipped = false
 $('flip').addEventListener('click', () => { flipped = !flipped })
 
 const target = { x: 0, y: 0 }
+let hasMouse = false
 window.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse') return
+  hasMouse = true
   target.y = (e.clientX / window.innerWidth - 0.5) * 0.9
   target.x = (e.clientY / window.innerHeight - 0.5) * 0.6
 })
 
 // ---------- ресайз ----------
+function layoutBgLogo() {
+  const ratio = bgLogo.userData.ratio
+  if (!ratio) return
+  const dist = camera.position.z - bgLogo.position.z
+  const visW = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect
+  const w = Math.min(BG_WIDTH, visW * 0.95) // не шире экрана
+  bgLogo.scale.set(w, w / ratio, 1)
+}
+
 function resize() {
   const w = window.innerWidth, h = window.innerHeight
   renderer.setSize(w, h, false)
   composer.setSize(w, h)
   bloom.setSize(w, h)
   camera.aspect = w / h
-  camera.position.z = w / h < 1 ? 14 : 10
+
+  // камера отъезжает так, чтобы карточка всегда влезала по ширине
+  camera.position.z = Math.max(10, 10.2 / camera.aspect)
+
+  // на узком экране сдвигаем сцену вверх, чтобы панель не закрывала карточку
+  const visH = 2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+  camera.position.y = camera.aspect < 0.8 ? -0.09 * visH : 0
+
+  bgY = camera.aspect < 0.8 ? BG_Y_PORTRAIT : BG_Y
+  bgLogo.position.y = bgY
+
   camera.updateProjectionMatrix()
+  layoutBgLogo()
 }
+
+// ВАЖНО: эти две строки отсутствовали, из-за них холст оставался 300x150
 window.addEventListener('resize', resize)
 resize()
 
@@ -248,11 +276,14 @@ function tick() {
   const t = clock.getElapsedTime()
 
   const baseY = flipped ? Math.PI : 0
-  card.rotation.y += (baseY + target.y - card.rotation.y) * 0.07
-  card.rotation.x += (target.x - card.rotation.x) * 0.06
+  const ty = hasMouse ? target.y : Math.sin(t * 0.7) * 0.35
+  const tx = hasMouse ? target.x : Math.cos(t * 0.5) * 0.1
+  card.rotation.y += (baseY + ty - card.rotation.y) * 0.07
+  card.rotation.x += (tx - card.rotation.x) * 0.06
   card.position.y = Math.sin(t * 1.2) * 0.12 - 0.5
+
   bgLogo.position.x += (-target.y * 1.2 - bgLogo.position.x) * 0.05
-bgLogo.position.y += (BG_Y + target.x * 0.8 - bgLogo.position.y) * 0.05
+  bgLogo.position.y += (bgY + target.x * 0.8 - bgLogo.position.y) * 0.05
 
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i)

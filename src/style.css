@@ -25,3 +25,18 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
 #pv-pnl.loss { color: #ff4d4d; }
 #preview small { font-size: 10px; color: #888; margin-top: 2px; }
 #panel button#flip { background: #1a1a1a; color: #fff; border: 1px solid #444; }
+
+@media (max-width: 640px) {
+  #panel {
+    left: 10px; right: 10px; bottom: 10px;
+    padding: 8px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+  }
+  #panel input, #panel select, #panel button {
+    width: 100%; min-width: 0; padding: 9px 10px;
+    font-size: 16px; /* меньше 16px iPhone при фокусе зумит страницу */
+  }
+  #preview { min-width: 0; padding: 4px 8px; }
+  #preview small { display: none; }
+}

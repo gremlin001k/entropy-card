@@ -2,25 +2,25 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>PnL Card</title>
   </head>
   <body>
     <canvas id="scene"></canvas>
 
-<div id="panel">
-  <input id="ticker" value="BTC-PERP" placeholder="Ticker" />
-  <select id="side">
-    <option value="LONG">LONG</option>
-    <option value="SHORT">SHORT</option>
-  </select>
-  <input id="entry" type="number" value="90000" placeholder="Entry" />
-  <input id="exit" type="number" value="95000" placeholder="Exit" />
-  <input id="lev" type="number" value="10" placeholder="Lev x" />
-  <div id="preview"><span id="pv-pnl">+0.00%</span><small id="pv-hint"></small></div>
-  <button id="flip">Flip</button>
-  <button id="download">Download PNG</button>
-</div>
+    <div id="panel">
+      <input id="ticker" value="BTC-PERP" placeholder="Ticker" />
+      <select id="side">
+        <option value="LONG">LONG</option>
+        <option value="SHORT">SHORT</option>
+      </select>
+      <input id="entry" type="number" value="90000" placeholder="Entry" />
+      <input id="exit" type="number" value="95000" placeholder="Exit" />
+      <input id="lev" type="number" value="10" placeholder="Lev x" />
+      <div id="preview"><span id="pv-pnl">+0.00%</span><small id="pv-hint"></small></div>
+      <button id="flip">Flip</button>
+      <button id="download">Download PNG</button>
+    </div>
 
     <script type="module" src="/src/main.js"></script>
   </body>
