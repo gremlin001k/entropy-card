@@ -1,0 +1,27 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+#panel {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+  display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+  padding: 12px; background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.15); border-radius: 12px;
+  backdrop-filter: blur(10px);
+}
+#panel input, #panel select, #panel button {
+  background: #0a0a0a; color: #fff; border: 1px solid #333;
+  border-radius: 8px; padding: 8px 10px; width: 110px; font-size: 14px;
+}
+#panel button { width: auto; cursor: pointer; background: #fff; color: #000; font-weight: 600; }
+#panel button:hover { background: #ddd; }
+
+#preview {
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  min-width: 130px; padding: 0 10px; border-radius: 8px; background: #0a0a0a; border: 1px solid #333;
+}
+#pv-pnl { font-weight: 800; font-size: 18px; }
+#pv-pnl.win { color: #7dffa0; }
+#pv-pnl.loss { color: #ff4d4d; }
+#preview small { font-size: 10px; color: #888; margin-top: 2px; }
+#panel button#flip { background: #1a1a1a; color: #fff; border: 1px solid #444; }
