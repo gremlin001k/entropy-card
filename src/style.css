@@ -41,3 +41,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
   #preview small { display: none; }
   #panel #download { grid-column: 1 / -1; }
 }
+
+#panel button#rec, #panel button#rectiers { background: #1a1a1a; color: #fff; border: 1px solid #444; }
+#panel button:disabled { opacity: 0.6; cursor: default; }
+#panel button#rec:not(:disabled):hover, #panel button#rectiers:not(:disabled):hover { background: #2a2a2a; }

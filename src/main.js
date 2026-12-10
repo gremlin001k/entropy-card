@@ -421,6 +421,127 @@ window.addEventListener('pointermove', (e) => {
   target.x = (e.clientY / window.innerHeight - 0.5) * 0.6
 })
 
+// ---------- запись видео ----------
+let recording = false
+
+function pickMime() {
+  const list = [
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4',
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ]
+  return list.find((m) => MediaRecorder.isTypeSupported(m)) || ''
+}
+
+// mode: 'plain' = твои данные, поворот на QR и обратно
+//       'tiers' = плечо растёт от 1x до 100x, карточка проходит все ранги
+function startRecording(mode, btn) {
+  if (recording) return
+  if (typeof MediaRecorder === 'undefined' || !canvas.captureStream) {
+    btn.textContent = 'Not supported'
+    setTimeout(() => { btn.textContent = btn.dataset.label }, 2000)
+    return
+  }
+  recording = true
+  const btns = [$('rec'), $('rectiers')]
+  btns.forEach((b) => { b.disabled = true })
+
+  const mime = pickMime()
+  const stream = canvas.captureStream(30)
+  let rec
+  try {
+    rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: 8_000_000 })
+  } catch (e) {
+    rec = new MediaRecorder(stream)
+  }
+  const chunks = []
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data) }
+
+  // запоминаем состояние, чтобы вернуть после записи
+  const saved = {
+    side: $('side').value,
+    entry: $('entry').value,
+    exit: $('exit').value,
+    lev: $('lev').value,
+    flipped,
+  }
+
+  const duration = mode === 'tiers' ? 7500 : 6000
+
+  if (mode === 'tiers') {
+    // демо-сделка: 1x = +5.56%, дальше плечо растёт и дорастает до LEGENDARY
+    const entry = parseFloat(saved.entry) || 90000
+    $('entry').value = entry
+    $('side').value = 'LONG'
+    $('exit').value = Math.round(entry * 1.0556 * 100) / 100
+    $('lev').value = 1
+    drawFront()
+    drawBack()
+  }
+
+  rec.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop())
+    const type = rec.mimeType || mime || 'video/webm'
+    const blob = new Blob(chunks, { type })
+    const ext = type.includes('mp4') ? 'mp4' : 'webm'
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `entropy-card.${ext}`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000)
+
+    // возвращаем всё как было
+    flipped = saved.flipped
+    $('side').value = saved.side
+    $('entry').value = saved.entry
+    $('exit').value = saved.exit
+    $('lev').value = saved.lev
+    redraw()
+    btns.forEach((b) => { b.disabled = false; b.textContent = b.dataset.label })
+    recording = false
+  }
+
+  flipped = false
+  let lastLev = null
+  let backDone = false
+  const t0 = performance.now()
+  rec.start()
+
+  const step = () => {
+    const el = performance.now() - t0
+
+    if (mode === 'tiers') {
+      const k = Math.min(el / 4000, 1)
+      const lev = Math.max(1, Math.round(Math.pow(100, k)))
+      if (lev !== lastLev) {
+        lastLev = lev
+        $('lev').value = lev
+        drawFront()
+      }
+      if (k >= 1 && !backDone) { backDone = true; drawBack() } // рамка оборота под финальный ранг
+      flipped = el > 5500
+    } else {
+      flipped = el > 2200 && el < 4400
+    }
+
+    btn.textContent = `● ${Math.max(1, Math.ceil((duration - el) / 1000))}s`
+
+    if (el >= duration) {
+      if (rec.state !== 'inactive') rec.stop()
+      return
+    }
+    requestAnimationFrame(step)
+  }
+  step()
+}
+
+$('rec').addEventListener('click', () => startRecording('plain', $('rec')))
+$('rectiers').addEventListener('click', () => startRecording('tiers', $('rectiers')))
+
 // ---------- ресайз ----------
 function layoutBgLogo() {
   const ratio = bgLogo.userData.ratio
