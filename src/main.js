@@ -435,6 +435,66 @@ function pickMime() {
   return list.find((m) => MediaRecorder.isTypeSupported(m)) || ''
 }
 
+// окно с результатом: сохранить или поделиться можно только по нажатию
+function showResult(blob, ext) {
+  if (!document.getElementById('rec-style')) {
+    const st = document.createElement('style')
+    st.id = 'rec-style'
+    st.textContent = `
+      #rec-result{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.9);display:flex;align-items:center;justify-content:center;padding:16px}
+      #rec-result .rr-box{width:min(420px,100%);display:flex;flex-direction:column;gap:10px;align-items:center}
+      #rec-result video{width:100%;max-height:68vh;border-radius:12px;background:#000}
+      #rec-result .rr-row{display:flex;gap:8px;width:100%}
+      #rec-result .rr-row > *{flex:1;text-align:center;padding:12px;border-radius:10px;border:1px solid #444;background:#1a1a1a;color:#fff;font:600 16px system-ui,sans-serif;text-decoration:none;cursor:pointer}
+      #rec-result .rr-save{background:#fff;color:#000;border-color:#fff}
+      #rec-result small{color:#999;font:12px system-ui,sans-serif;text-align:center}
+    `
+    document.head.appendChild(st)
+  }
+
+  const url = URL.createObjectURL(blob)
+  const name = `entropy-card-${Date.now()}.${ext}`
+  const file = new File([blob], name, { type: blob.type || `video/${ext}` })
+
+  const ov = document.createElement('div')
+  ov.id = 'rec-result'
+  ov.innerHTML = `
+    <div class="rr-box">
+      <video src="${url}" controls playsinline loop autoplay muted></video>
+      <div class="rr-row">
+        <button class="rr-share">Share</button>
+        <a class="rr-save" href="${url}" download="${name}">Save</a>
+        <button class="rr-close">Close</button>
+      </div>
+      <small></small>
+    </div>`
+  document.body.appendChild(ov)
+
+  const note = ov.querySelector('small')
+  const shareBtn = ov.querySelector('.rr-share')
+  const canShare = navigator.canShare && navigator.canShare({ files: [file] })
+
+  if (blob.size < 2000) {
+    note.textContent = 'Recording came out empty. Close and try again.'
+  } else {
+    note.textContent = `${(blob.size / 1048576).toFixed(1)} MB · ${ext}` +
+      (ext === 'webm' ? ' · X may not accept webm, convert to mp4 if needed' : '')
+  }
+
+  if (canShare) {
+    shareBtn.addEventListener('click', async () => {
+      try { await navigator.share({ files: [file], text: 'made with the 3D PnL card for @entropyIO' }) } catch (e) {}
+    })
+  } else {
+    shareBtn.style.display = 'none'
+  }
+
+  ov.querySelector('.rr-close').addEventListener('click', () => {
+    ov.remove()
+    URL.revokeObjectURL(url)
+  })
+}
+
 // mode: 'plain' = твои данные, поворот на QR и обратно
 //       'tiers' = плечо растёт от 1x до 100x, карточка проходит все ранги
 function startRecording(mode, btn) {
@@ -459,7 +519,6 @@ function startRecording(mode, btn) {
   const chunks = []
   rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data) }
 
-  // запоминаем состояние, чтобы вернуть после записи
   const saved = {
     side: $('side').value,
     entry: $('entry').value,
@@ -471,7 +530,6 @@ function startRecording(mode, btn) {
   const duration = mode === 'tiers' ? 7500 : 6000
 
   if (mode === 'tiers') {
-    // демо-сделка: 1x = +5.56%, дальше плечо растёт и дорастает до LEGENDARY
     const entry = parseFloat(saved.entry) || 90000
     $('entry').value = entry
     $('side').value = 'LONG'
@@ -483,16 +541,6 @@ function startRecording(mode, btn) {
 
   rec.onstop = () => {
     stream.getTracks().forEach((t) => t.stop())
-    const type = rec.mimeType || mime || 'video/webm'
-    const blob = new Blob(chunks, { type })
-    const ext = type.includes('mp4') ? 'mp4' : 'webm'
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `entropy-card.${ext}`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000)
 
     // возвращаем всё как было
     flipped = saved.flipped
@@ -503,13 +551,17 @@ function startRecording(mode, btn) {
     redraw()
     btns.forEach((b) => { b.disabled = false; b.textContent = b.dataset.label })
     recording = false
+
+    const type = rec.mimeType || mime || 'video/webm'
+    const blob = new Blob(chunks, { type })
+    showResult(blob, type.includes('mp4') ? 'mp4' : 'webm')
   }
 
   flipped = false
   let lastLev = null
   let backDone = false
   const t0 = performance.now()
-  rec.start()
+  rec.start(250) // отдаём данные кусками, так надёжнее на телефонах
 
   const step = () => {
     const el = performance.now() - t0
@@ -522,7 +574,7 @@ function startRecording(mode, btn) {
         $('lev').value = lev
         drawFront()
       }
-      if (k >= 1 && !backDone) { backDone = true; drawBack() } // рамка оборота под финальный ранг
+      if (k >= 1 && !backDone) { backDone = true; drawBack() }
       flipped = el > 5500
     } else {
       flipped = el > 2200 && el < 4400
