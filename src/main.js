@@ -423,20 +423,19 @@ window.addEventListener('pointermove', (e) => {
 
 // ---------- запись видео ----------
 let recording = false
+let preferWebm = false // включится само, если mp4 на этом устройстве выходит пустым
+let recCanvas = null
+let recCtx = null
 
 function pickMime() {
-  const list = [
-    'video/mp4;codecs=avc1.42E01E',
-    'video/mp4',
-    'video/webm;codecs=vp9',
-    'video/webm;codecs=vp8',
-    'video/webm',
-  ]
+  const mp4 = ['video/mp4', 'video/mp4;codecs=avc1']
+  const webm = ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm']
+  const list = preferWebm ? [...webm, ...mp4] : [...mp4, ...webm]
   return list.find((m) => MediaRecorder.isTypeSupported(m)) || ''
 }
 
 // окно с результатом: сохранить или поделиться можно только по нажатию
-function showResult(blob, ext) {
+function showResult(blob, ext, emptyNote) {
   if (!document.getElementById('rec-style')) {
     const st = document.createElement('style')
     st.id = 'rec-style'
@@ -475,7 +474,7 @@ function showResult(blob, ext) {
   const canShare = navigator.canShare && navigator.canShare({ files: [file] })
 
   if (blob.size < 2000) {
-    note.textContent = 'Recording came out empty. Close and try again.'
+    note.textContent = emptyNote || 'Recording came out empty. Close and try again.'
   } else {
     note.textContent = `${(blob.size / 1048576).toFixed(1)} MB · ${ext}` +
       (ext === 'webm' ? ' · X may not accept webm, convert to mp4 if needed' : '')
@@ -508,11 +507,21 @@ function startRecording(mode, btn) {
   const btns = [$('rec'), $('rectiers')]
   btns.forEach((b) => { b.disabled = true })
 
+  // промежуточный холст с уменьшенным кадром (длинная сторона до 1280, чётные размеры)
+  const scale = Math.min(1, 1280 / Math.max(canvas.width, canvas.height))
+  const rw = Math.max(2, Math.round((canvas.width * scale) / 2) * 2)
+  const rh = Math.max(2, Math.round((canvas.height * scale) / 2) * 2)
+  recCanvas = document.createElement('canvas')
+  recCanvas.width = rw
+  recCanvas.height = rh
+  recCtx = recCanvas.getContext('2d')
+  recCtx.drawImage(canvas, 0, 0, rw, rh) // первый кадр
+
   const mime = pickMime()
-  const stream = canvas.captureStream(30)
+  const stream = recCanvas.captureStream(30)
   let rec
   try {
-    rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: 8_000_000 })
+    rec = new MediaRecorder(stream, { mimeType: mime || undefined, videoBitsPerSecond: 5_000_000 })
   } catch (e) {
     rec = new MediaRecorder(stream)
   }
@@ -541,6 +550,8 @@ function startRecording(mode, btn) {
 
   rec.onstop = () => {
     stream.getTracks().forEach((t) => t.stop())
+    recCtx = null
+    recCanvas = null
 
     // возвращаем всё как было
     flipped = saved.flipped
@@ -554,14 +565,23 @@ function startRecording(mode, btn) {
 
     const type = rec.mimeType || mime || 'video/webm'
     const blob = new Blob(chunks, { type })
-    showResult(blob, type.includes('mp4') ? 'mp4' : 'webm')
+    let emptyNote
+    if (blob.size < 2000) {
+      if (type.includes('mp4')) {
+        preferWebm = true
+        emptyNote = 'mp4 failed on this device. Switched to webm: close this and tap Rec again.'
+      } else {
+        emptyNote = 'Recording came out empty. Close and try again.'
+      }
+    }
+    showResult(blob, type.includes('mp4') ? 'mp4' : 'webm', emptyNote)
   }
 
   flipped = false
   let lastLev = null
   let backDone = false
   const t0 = performance.now()
-  rec.start(250) // отдаём данные кусками, так надёжнее на телефонах
+  rec.start(250)
 
   const step = () => {
     const el = performance.now() - t0
@@ -657,6 +677,7 @@ function tick() {
   pGeo.attributes.position.needsUpdate = true
 
   composer.render()
+  if (recCtx) recCtx.drawImage(canvas, 0, 0, recCanvas.width, recCanvas.height)
   requestAnimationFrame(tick)
 }
 tick()
