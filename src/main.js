@@ -8,7 +8,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 
 const $ = (id) => document.getElementById(id)
 const FONT = '"Barlow Condensed", Impact, "Arial Narrow", sans-serif'
-const SHOW_QR = true // false = на обороте просто большой логотип
+const SHOW_QR = true // false = на обороте просто большой значок
 
 // ---------- сцена ----------
 const canvas = $('scene')
@@ -94,6 +94,53 @@ const back = new THREE.MeshStandardMaterial({ map: B.t, metalness: 0.3, roughnes
 const card = new THREE.Mesh(new THREE.BoxGeometry(5.12, 3.2, 0.12), [edge, edge, edge, edge, front, back])
 scene.add(card)
 
+// ---------- ранги карточки ----------
+// min = с какого PnL% (с учётом плеча) начинается ранг. Пороги меняй под себя.
+const TIERS = [
+  { min: -Infinity, name: null, color: '#ff5a5a', border: 'rgba(255,255,255,0.3)', lineWidth: 3, edge: 0x1a1a1a, rim: 0xff2a2a, bloom: 0.35, particles: 0 }, // убыток
+  { min: 0,   name: null,        color: '#62c28f', border: 'rgba(255,255,255,0.3)', lineWidth: 3, edge: 0x1a1a1a, rim: 0xff2a2a, bloom: 0.35, particles: 0 },
+  { min: 50,  name: 'SILVER',    color: '#dfe6ee', border: '#dfe6ee', lineWidth: 4, edge: 0xc9d1da, rim: 0xdfe6ee, bloom: 0.45, particles: 0 },
+  { min: 150, name: 'GOLD',      color: '#ffc94a', border: '#ffc94a', lineWidth: 5, edge: 0xffc94a, rim: 0xffb300, bloom: 0.6,  particles: 70 },
+  { min: 400, name: 'LEGENDARY', color: '#b9a7f5', border: '#b9a7f5', lineWidth: 6, edge: 0xb9a7f5, rim: 0x8f6bff, bloom: 0.85, particles: 160 },
+]
+
+function getTier(pct) {
+  let t = TIERS[0]
+  for (const x of TIERS) if (pct >= x.min) t = x
+  return t
+}
+
+// частицы вокруг карточки (видны с GOLD)
+const PN = 160
+const pPos = new Float32Array(PN * 3)
+for (let i = 0; i < PN; i++) {
+  pPos[i * 3] = (Math.random() - 0.5) * 9
+  pPos[i * 3 + 1] = (Math.random() - 0.5) * 7
+  pPos[i * 3 + 2] = (Math.random() - 0.5) * 3 + 0.5
+}
+const pGeo = new THREE.BufferGeometry()
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3))
+pGeo.setDrawRange(0, 0)
+const pMat = new THREE.PointsMaterial({
+  size: 0.06, color: 0xffffff, transparent: true, opacity: 0,
+  depthWrite: false, blending: THREE.AdditiveBlending,
+})
+scene.add(new THREE.Points(pGeo, pMat))
+
+let bloomTarget = 0.35
+let particlesTarget = 0
+
+function applyTier(tier) {
+  edge.color.set(tier.edge)
+  edge.emissive.set(tier.name ? tier.edge : 0x000000)
+  edge.emissiveIntensity = tier.name ? 0.25 : 0
+  rim.color.set(tier.rim)
+  bloomTarget = tier.bloom
+  pMat.color.set(tier.color)
+  pGeo.setDrawRange(0, tier.particles)
+  particlesTarget = tier.particles ? 0.9 : 0
+}
+
 // ---------- картинки для канваса ----------
 const wordmark = new Image() // /public/logo.png (надпись entropy.io)
 const icon = new Image()     // /public/icon.png (значок iO)
@@ -160,7 +207,8 @@ function drawFront() {
   const d = readInputs()
   const pct = calcPnl(d)
   const win = pct >= 0
-  const accent = win ? '#62c28f' : '#ff5a5a'
+  const tier = getTier(pct)
+  const accent = tier.color
   const { ctx } = F
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
@@ -171,8 +219,8 @@ function drawFront() {
   ctx.fillStyle = g
   ctx.fillRect(0, 0, W, H)
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)'
-  ctx.lineWidth = 3
+  ctx.strokeStyle = tier.border
+  ctx.lineWidth = tier.lineWidth
   ctx.strokeRect(24, 24, W - 48, H - 48)
 
   // тикер + пилюля
@@ -184,9 +232,12 @@ function drawFront() {
   const label = `${d.side} ${d.lev}x`
   ctx.font = `700 30px ${FONT}`
   const lw = ctx.measureText(label).width + 36
-  ctx.fillStyle = win ? 'rgba(98,194,143,0.2)' : 'rgba(255,90,90,0.2)'
+  ctx.save()
+  ctx.globalAlpha = 0.2
+  ctx.fillStyle = accent
   rr(ctx, 64 + tw + 20, 68, lw, 52, 26)
   ctx.fill()
+  ctx.restore()
   ctx.fillStyle = accent
   ctx.fillText(label, 64 + tw + 38, 105)
 
@@ -222,7 +273,7 @@ function drawFront() {
   ctx.fillText('$' + d.entry.toLocaleString('en-US'), 64, 495)
   ctx.fillText('$' + d.exit.toLocaleString('en-US'), 380, 495)
 
-  // ссылка и значок
+  // ссылка
   ctx.fillStyle = 'rgba(255,255,255,0.5)'
   ctx.font = '500 22px system-ui, sans-serif'
   ctx.fillText('Trade on', 64, 560)
@@ -230,9 +281,29 @@ function drawFront() {
   ctx.font = '600 26px system-ui, sans-serif'
   ctx.fillText(`entropy.io/?r=${d.ref}`, 170, 560)
 
+  // значок ранга
+  if (tier.name) {
+    ctx.font = `800 30px ${FONT}`
+    const bw = ctx.measureText(tier.name).width + 44
+    const bx = W - 64 - 64 - 20 - bw
+    ctx.save()
+    ctx.globalAlpha = 0.18
+    ctx.fillStyle = tier.color
+    rr(ctx, bx, 528, bw, 50, 25)
+    ctx.fill()
+    ctx.restore()
+    ctx.strokeStyle = tier.color
+    ctx.lineWidth = 2
+    rr(ctx, bx, 528, bw, 50, 25)
+    ctx.stroke()
+    ctx.fillStyle = tier.color
+    ctx.fillText(tier.name, bx + 22, 563)
+  }
+
   drawIcon(ctx, W - 64 - 32, H - 60 - 32, 64)
 
   F.t.needsUpdate = true
+  applyTier(tier)
   updatePreview(d, pct)
 }
 
@@ -242,6 +313,7 @@ async function drawBack() {
   const job = ++backJob
   const d = readInputs()
   const link = `entropy.io/?r=${d.ref}`
+  const tier = getTier(calcPnl(d))
 
   let qr = null
   if (SHOW_QR) {
@@ -270,8 +342,8 @@ async function drawBack() {
   ctx.fillStyle = g
   ctx.fillRect(0, 0, W, H)
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.3)'
-  ctx.lineWidth = 3
+  ctx.strokeStyle = tier.border
+  ctx.lineWidth = tier.lineWidth
   ctx.strokeRect(24, 24, W - 48, H - 48)
 
   // шапка: надпись entropy.io
@@ -324,8 +396,7 @@ function redraw() {
   drawBack()
 }
 
-;['ticker', 'side', 'entry', 'exit', 'lev'].forEach((id) => $(id).addEventListener('input', drawFront))
-$('ref').addEventListener('input', redraw)
+;['ticker', 'side', 'entry', 'exit', 'lev', 'ref'].forEach((id) => $(id).addEventListener('input', redraw))
 
 drawFront()
 drawBack()
@@ -403,6 +474,14 @@ function tick() {
     pos.setZ(i, Math.sin(x * 0.5 + t) * 0.4 + Math.cos(y * 0.5 + t * 0.8) * 0.4)
   }
   pos.needsUpdate = true
+
+  bloom.strength += (bloomTarget - bloom.strength) * 0.05
+  pMat.opacity += (particlesTarget - pMat.opacity) * 0.05
+  for (let i = 0; i < PN; i++) {
+    pPos[i * 3 + 1] += 0.004 + (i % 5) * 0.0008
+    if (pPos[i * 3 + 1] > 3.5) pPos[i * 3 + 1] = -3.5
+  }
+  pGeo.attributes.position.needsUpdate = true
 
   composer.render()
   requestAnimationFrame(tick)
