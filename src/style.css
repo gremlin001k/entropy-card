@@ -39,4 +39,5 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-f
   }
   #preview { min-width: 0; padding: 4px 8px; }
   #preview small { display: none; }
+  #panel #download { grid-column: 1 / -1; }
 }

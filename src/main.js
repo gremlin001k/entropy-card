@@ -1,12 +1,17 @@
 import './style.css'
+import QRCode from 'qrcode'
 import * as THREE from 'three'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 
+const $ = (id) => document.getElementById(id)
+const FONT = '"Barlow Condensed", Impact, "Arial Narrow", sans-serif'
+const SHOW_QR = true // false = на обороте просто большой логотип
+
 // ---------- сцена ----------
-const canvas = document.getElementById('scene')
+const canvas = $('scene')
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
 
@@ -21,7 +26,7 @@ const key = new THREE.DirectionalLight(0xffffff, 2.2)
 key.position.set(3, 4, 6)
 scene.add(key)
 const keyBack = new THREE.DirectionalLight(0xffffff, 1.6)
-keyBack.position.set(-3, 3, -6) // свет для оборота карточки
+keyBack.position.set(-3, 3, -6)
 scene.add(keyBack)
 const rim = new THREE.PointLight(0xff2a2a, 25, 20)
 rim.position.set(-5, -2, 3)
@@ -45,18 +50,14 @@ grid.position.y = -3.6
 grid.position.z = -4
 scene.add(grid)
 
-// ---------- логотип на фоне (карточка его частично закрывает) ----------
-const BG_Y = 3            // десктоп: выше = логотип выше
-const BG_Y_PORTRAIT = 2.4 // телефон
-const BG_WIDTH = 14       // максимальная ширина
-const BG_OPACITY = 0.35   // яркость: 0.2 тонко, 0.6 заметно
+// ---------- логотип на фоне ----------
+const BG_Y = 3
+const BG_Y_PORTRAIT = 2.4
+const BG_WIDTH = 14
+const BG_OPACITY = 0.35
 let bgY = BG_Y
 
-const bgLogoMat = new THREE.MeshBasicMaterial({
-  transparent: true,
-  opacity: BG_OPACITY,
-  depthWrite: false,
-})
+const bgLogoMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: BG_OPACITY, depthWrite: false })
 const bgLogo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), bgLogoMat)
 bgLogo.position.set(0, BG_Y, -5)
 bgLogo.visible = false
@@ -72,7 +73,7 @@ new THREE.TextureLoader().load('/logo.png', (tex) => {
   bgLogo.visible = true
 })
 
-// ---------- текстуры карточки ----------
+// ---------- карточка ----------
 const W = 1024, H = 640
 function makeCanvasTexture() {
   const c = document.createElement('canvas')
@@ -82,7 +83,7 @@ function makeCanvasTexture() {
   t.anisotropy = 8
   return { c, ctx: c.getContext('2d'), t }
 }
-const F = makeCanvasTexture() // лицевая сторона
+const F = makeCanvasTexture() // лицо
 const B = makeCanvasTexture() // оборот
 
 const edge = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.9, roughness: 0.25 })
@@ -93,49 +94,41 @@ const back = new THREE.MeshStandardMaterial({ map: B.t, metalness: 0.3, roughnes
 const card = new THREE.Mesh(new THREE.BoxGeometry(5.12, 3.2, 0.12), [edge, edge, edge, edge, front, back])
 scene.add(card)
 
-// ---------- оборот: логотип ----------
-function drawBack(img) {
-  const { ctx } = B
-  const g = ctx.createLinearGradient(0, 0, W, H)
-  g.addColorStop(0, '#050505')
-  g.addColorStop(1, '#181818')
-  ctx.fillStyle = g
-  ctx.fillRect(0, 0, W, H)
+// ---------- картинки для канваса ----------
+const wordmark = new Image() // /public/logo.png (надпись entropy.io)
+const icon = new Image()     // /public/icon.png (значок iO)
+let wordmarkReady = false
+let iconReady = false
+wordmark.onload = () => { wordmarkReady = true; redraw() }
+icon.onload = () => { iconReady = true; redraw() }
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)'
-  ctx.lineWidth = 3
-  ctx.strokeRect(24, 24, W - 48, H - 48)
-
-  if (img) {
-    const maxW = 520, maxH = 320
-    const s = Math.min(maxW / img.width, maxH / img.height)
-    const w = img.width * s, h = img.height * s
-    ctx.drawImage(img, (W - w) / 2, (H - h) / 2 - 20, w, h)
-  } else {
-    ctx.fillStyle = '#fff'
-    ctx.font = '800 260px system-ui, sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText('iO', W / 2, H / 2 + 70)
-    ctx.textAlign = 'left'
-  }
-
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.font = '500 26px system-ui, sans-serif'
-  ctx.textAlign = 'center'
-  ctx.fillText('community-made · by gremlin', W / 2, H - 56)
-  ctx.textAlign = 'left'
-
-  B.t.needsUpdate = true
+function rr(ctx, x, y, w, h, r) {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
 }
-drawBack(null)
-const logo = new Image()
-logo.onload = () => drawBack(logo)
-logo.onerror = () => drawBack(null)
-logo.src = '/logo.png'
+
+// значок iO по центру (cx, cy); если файла нет, рисуем текст
+function drawIcon(ctx, cx, cy, size) {
+  if (iconReady) {
+    const s = size / Math.max(icon.width, icon.height)
+    ctx.drawImage(icon, cx - (icon.width * s) / 2, cy - (icon.height * s) / 2, icon.width * s, icon.height * s)
+  } else {
+    ctx.save()
+    ctx.fillStyle = '#fff'
+    ctx.font = `800 ${size}px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('iO', cx, cy)
+    ctx.restore()
+  }
+}
 
 // ---------- данные ----------
-const $ = (id) => document.getElementById(id)
-
 function readInputs() {
   return {
     ticker: $('ticker').value.trim().toUpperCase() || 'TICKER',
@@ -143,6 +136,7 @@ function readInputs() {
     entry: parseFloat($('entry').value) || 0,
     exit: parseFloat($('exit').value) || 0,
     lev: parseFloat($('lev').value) || 1,
+    ref: $('ref').value.trim() || 'gremlin',
   }
 }
 
@@ -161,64 +155,187 @@ function updatePreview(d, pct) {
     d.side === 'LONG' ? 'LONG: profit if exit > entry' : 'SHORT: profit if exit < entry'
 }
 
+// ---------- лицевая сторона (в стиле их карточки) ----------
 function drawFront() {
   const d = readInputs()
   const pct = calcPnl(d)
   const win = pct >= 0
-  const accent = win ? '#ffffff' : '#ff3b3b'
+  const accent = win ? '#62c28f' : '#ff5a5a'
   const { ctx } = F
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
 
   const g = ctx.createLinearGradient(0, 0, W, H)
-  g.addColorStop(0, '#060606')
-  g.addColorStop(1, '#1b1b1b')
+  g.addColorStop(0, '#080808')
+  g.addColorStop(1, '#151515')
   ctx.fillStyle = g
   ctx.fillRect(0, 0, W, H)
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.06)'
-  ctx.lineWidth = 1
-  for (let x = 0; x <= W; x += 64) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke() }
-  for (let y = 0; y <= H; y += 64) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke() }
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.35)'
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)'
   ctx.lineWidth = 3
   ctx.strokeRect(24, 24, W - 48, H - 48)
 
+  // тикер + пилюля
   ctx.fillStyle = '#fff'
-  ctx.font = '700 56px system-ui, sans-serif'
-  ctx.fillText(d.ticker, 64, 120)
+  ctx.font = `800 52px ${FONT}`
+  ctx.fillText(d.ticker, 64, 110)
+  const tw = ctx.measureText(d.ticker).width
 
-  ctx.font = '600 30px system-ui, sans-serif'
-  ctx.fillStyle = win ? '#9be7a6' : '#ff8a8a'
-  ctx.fillText(`${d.side}  ${d.lev}x`, 64, 172)
-
+  const label = `${d.side} ${d.lev}x`
+  ctx.font = `700 30px ${FONT}`
+  const lw = ctx.measureText(label).width + 36
+  ctx.fillStyle = win ? 'rgba(98,194,143,0.2)' : 'rgba(255,90,90,0.2)'
+  rr(ctx, 64 + tw + 20, 68, lw, 52, 26)
+  ctx.fill()
   ctx.fillStyle = accent
-  ctx.font = '800 170px system-ui, sans-serif'
-  ctx.shadowColor = accent
-  ctx.shadowBlur = 12
-  ctx.fillText(`${win ? '+' : ''}${pct.toFixed(2)}%`, 64, 360)
-  ctx.shadowBlur = 0
+  ctx.fillText(label, 64 + tw + 38, 105)
 
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'
-  ctx.font = '500 28px system-ui, sans-serif'
-  ctx.fillText('ENTRY', 64, 470)
-  ctx.fillText('EXIT', 400, 470)
-  ctx.fillStyle = '#fff'
-  ctx.font = '600 42px system-ui, sans-serif'
-  ctx.fillText(d.entry.toLocaleString('en-US'), 64, 520)
-  ctx.fillText(d.exit.toLocaleString('en-US'), 400, 520)
-
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.font = '500 26px system-ui, sans-serif'
+  // дата и пометка
   ctx.textAlign = 'right'
-  ctx.fillText('by gremlin · community-made', W - 64, H - 56)
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'
+  ctx.font = '500 22px system-ui, sans-serif'
+  const date = new Date().toLocaleString('en-US', {
+    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+  })
+  ctx.fillText(date, W - 64, 100)
+  ctx.fillText('community-made', W - 64, 130)
   ctx.textAlign = 'left'
+
+  // большая цифра с авто-подгонкой по ширине
+  const txt = `${win ? '+' : '-'}${Math.abs(pct).toFixed(2)}%`
+  let size = 300
+  ctx.font = `800 ${size}px ${FONT}`
+  while (ctx.measureText(txt).width > W - 128 && size > 80) {
+    size -= 10
+    ctx.font = `800 ${size}px ${FONT}`
+  }
+  ctx.fillStyle = accent
+  ctx.fillText(txt, 64, 370)
+
+  // вход / выход
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'
+  ctx.font = '500 24px system-ui, sans-serif'
+  ctx.fillText('Entry Price', 64, 448)
+  ctx.fillText('Exit Price', 380, 448)
+  ctx.fillStyle = '#fff'
+  ctx.font = '700 40px system-ui, sans-serif'
+  ctx.fillText('$' + d.entry.toLocaleString('en-US'), 64, 495)
+  ctx.fillText('$' + d.exit.toLocaleString('en-US'), 380, 495)
+
+  // ссылка и значок
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'
+  ctx.font = '500 22px system-ui, sans-serif'
+  ctx.fillText('Trade on', 64, 560)
+  ctx.fillStyle = '#ff6b3d'
+  ctx.font = '600 26px system-ui, sans-serif'
+  ctx.fillText(`entropy.io/?r=${d.ref}`, 170, 560)
+
+  drawIcon(ctx, W - 64 - 32, H - 60 - 32, 64)
 
   F.t.needsUpdate = true
   updatePreview(d, pct)
 }
 
+// ---------- оборот: QR + логотип ----------
+let backJob = 0
+async function drawBack() {
+  const job = ++backJob
+  const d = readInputs()
+  const link = `entropy.io/?r=${d.ref}`
+
+  let qr = null
+  if (SHOW_QR) {
+    qr = document.createElement('canvas')
+    try {
+      await QRCode.toCanvas(qr, `https://${link}`, {
+        errorCorrectionLevel: 'H',
+        margin: 0,
+        width: 300,
+        color: { dark: '#ffffffff', light: '#00000000' },
+      })
+    } catch (e) {
+      console.error('QR error', e)
+      qr = null
+    }
+    if (job !== backJob) return // пришёл более свежий вызов
+  }
+
+  const { ctx } = B
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'alphabetic'
+
+  const g = ctx.createLinearGradient(0, 0, W, H)
+  g.addColorStop(0, '#060606')
+  g.addColorStop(1, '#161616')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, W, H)
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)'
+  ctx.lineWidth = 3
+  ctx.strokeRect(24, 24, W - 48, H - 48)
+
+  // шапка: надпись entropy.io
+  if (wordmarkReady) {
+    const h = 44
+    const w = (wordmark.width / wordmark.height) * h
+    ctx.drawImage(wordmark, (W - w) / 2, 62, w, h)
+  } else {
+    ctx.fillStyle = '#fff'
+    ctx.font = `800 40px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.fillText('ENTROPY', W / 2, 100)
+    ctx.textAlign = 'left'
+  }
+
+  ctx.setLineDash([10, 10])
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'
+  ctx.lineWidth = 2
+  ctx.beginPath(); ctx.moveTo(64, 130); ctx.lineTo(W - 64, 130); ctx.stroke()
+  ctx.setLineDash([])
+
+  if (qr) {
+    const qy = 165
+    ctx.drawImage(qr, W / 2 - 150, qy)
+    // плашка и значок по центру QR
+    ctx.fillStyle = '#0b0b0b'
+    rr(ctx, W / 2 - 46, qy + 150 - 46, 92, 92, 16)
+    ctx.fill()
+    drawIcon(ctx, W / 2, qy + 150, 60)
+  } else {
+    // без QR: большой значок по центру
+    drawIcon(ctx, W / 2, 330, 220)
+  }
+
+  ctx.textAlign = 'center'
+  ctx.fillStyle = '#ff6b3d'
+  ctx.font = '600 32px system-ui, sans-serif'
+  ctx.fillText(link, W / 2, 536)
+
+  ctx.fillStyle = 'rgba(255,255,255,0.4)'
+  ctx.font = '500 22px system-ui, sans-serif'
+  ctx.fillText('community-made · by gremlin', W / 2, 590)
+  ctx.textAlign = 'left'
+
+  B.t.needsUpdate = true
+}
+
+function redraw() {
+  drawFront()
+  drawBack()
+}
+
 ;['ticker', 'side', 'entry', 'exit', 'lev'].forEach((id) => $(id).addEventListener('input', drawFront))
+$('ref').addEventListener('input', redraw)
+
 drawFront()
+drawBack()
+Promise.all([
+  document.fonts.load(`800 100px "Barlow Condensed"`),
+  document.fonts.load(`700 30px "Barlow Condensed"`),
+]).then(redraw).catch(() => {})
+
+wordmark.src = '/logo.png'
+icon.src = '/icon.png'
 
 // ---------- интерактив ----------
 let flipped = false
@@ -239,7 +356,7 @@ function layoutBgLogo() {
   if (!ratio) return
   const dist = camera.position.z - bgLogo.position.z
   const visW = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect
-  const w = Math.min(BG_WIDTH, visW * 0.95) // не шире экрана
+  const w = Math.min(BG_WIDTH, visW * 0.95)
   bgLogo.scale.set(w, w / ratio, 1)
 }
 
@@ -250,10 +367,8 @@ function resize() {
   bloom.setSize(w, h)
   camera.aspect = w / h
 
-  // камера отъезжает так, чтобы карточка всегда влезала по ширине
   camera.position.z = Math.max(10, 10.2 / camera.aspect)
 
-  // на узком экране сдвигаем сцену вверх, чтобы панель не закрывала карточку
   const visH = 2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
   camera.position.y = camera.aspect < 0.8 ? -0.09 * visH : 0
 
@@ -263,8 +378,6 @@ function resize() {
   camera.updateProjectionMatrix()
   layoutBgLogo()
 }
-
-// ВАЖНО: эти две строки отсутствовали, из-за них холст оставался 300x150
 window.addEventListener('resize', resize)
 resize()
 

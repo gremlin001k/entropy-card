@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>PnL Card</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&display=swap" rel="stylesheet" />
   </head>
   <body>
     <canvas id="scene"></canvas>
@@ -17,6 +20,7 @@
       <input id="entry" type="number" value="90000" placeholder="Entry" />
       <input id="exit" type="number" value="95000" placeholder="Exit" />
       <input id="lev" type="number" value="10" placeholder="Lev x" />
+      <input id="ref" value="gremlin" placeholder="Ref code" />
       <div id="preview"><span id="pv-pnl">+0.00%</span><small id="pv-hint"></small></div>
       <button id="flip">Flip</button>
       <button id="download">Download PNG</button>
